@@ -309,6 +309,21 @@ def process_estimator(result: dict, reference_info, base_dir: str, mag_correctio
         b_m = get_magbias_forlocal_savedlininterp(result['sample_mean_mag'], result['params'].get('mag_range'), q)
     elif mag_correction == 'local_line':
         b_m = get_magbias_forlocal_savedline(result['sample_mean_mag'], result['params'].get('mag_range'), q)
+    elif mag_correction == 'spline_localpin':
+        # Need to "move" the spline down so it is pinned to 1.0 at this sample's reference's mean mag.
+        # If the sample's mean mag is exactly it's references, then b_m must be 1.0
+        # Otherwise, basically use the result from the moved spline
+        b_spline_sample = get_magbias_forglobal_fromsaved(result['sample_mean_mag'], q, useSpline=True)
+        b_spline_reference = get_magbias_forglobal_fromsaved(reference_info['sample_mean_mag'], q, useSpline=True)
+        b_m = b_spline_sample - b_spline_reference + 1.0 # Distance above/below the reference's bias on the spline (plus 1)
+        
+        #b_m_compare = get_magbias_forlocal_savedline(result['sample_mean_mag'], result['params'].get('mag_range'), q)
+        #print(f"b_m (spline_localpin): {b_m}, b_m_compare (local_line): {b_m_compare}")
+    elif mag_correction == 'linear_localpin':
+        b_linear_sample = get_magbias_forglobal_fromsaved(result['sample_mean_mag'], q, useSpline=False)
+        b_linear_reference = get_magbias_forglobal_fromsaved(reference_info['sample_mean_mag'], q, useSpline=False)
+        b_m = b_linear_sample - b_linear_reference + 1.0 # Distance above/below the reference's bias on the linear (plus 1)
+
     result['b_m'] = b_m
 
     # Get total best fit bias b
