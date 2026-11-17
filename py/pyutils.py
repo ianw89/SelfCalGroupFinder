@@ -2031,3 +2031,32 @@ def make_adaptive_density_bins(data, n_bins, n_tail, alpha, limit):
     right = adaptive_edges[-1] + np.arange(1, n_tail + 1)  * dr
     
     return np.concatenate([left, adaptive_edges, right])
+
+
+
+# Bit of code from Ashley Ross, for reference
+"""
+def getnz(datc):
+    from cosmoprimo.fiducial import DESI
+    distance = DESI(engine='class').comoving_radial_distance
+    dz = 0.01
+    zmax = 0.5
+    z = 0.0
+    fullsky = 360*360/np.pi
+    area = 8656
+    zl = []
+    nl = []
+    while z < zmax:
+        sel = datc['Z'] > z
+        sel &= datc['Z'] < z+dz
+        ngal = np.sum(datc[sel]['WEIGHT_COMP'])
+        fsky = area/fullsky
+        disl = distance([z,z+dz])
+        vshell = 4/3.*np.pi*(disl[1]**3.-disl[0]**3.)
+        vtot = vshell*fsky
+        nbar = ngal/vtot
+        zl.append(z+dz/2.)
+        nl.append(nbar)
+        z += dz
+    return zl,nl
+"""
