@@ -19,7 +19,8 @@ PARAMS_FOLDER = PY_SRC_FOLDER + 'parameters/'
 PARAMS_SDSS_FOLDER = PARAMS_FOLDER + 'sdss/'
 PARAMS_BGSY1_FOLDER = PARAMS_FOLDER + 'bgs_y1/'
 PARAMS_BGSY3_FOLDER = PARAMS_FOLDER + 'bgs_y3/'
-OUTPUT_FOLDER = BASE_FOLDER + 'OUTPUT/'
+PARAMS_BGSY5_FOLDER = PARAMS_FOLDER + 'bgs_y5/'
+OUTPUT_FOLDER = BASE_FOLDER + 'OUTPUT/' if not ON_NERSC else '/global/cfs/cdirs/desi/users/ianw89/private/OUTPUT/'
 PAPER_PLOT_FOLDER = OUTPUT_FOLDER + 'A_PAPER_PLOTS/' # DR 1 Paper folder
 DATA_FOLDER = BASE_FOLDER + 'DATA/' if not ON_NERSC else '/global/cfs/cdirs/desi/users/ianw89/private/DATA/'
 SDSS_FOLDER = DATA_FOLDER + 'SDSS/'
@@ -28,6 +29,7 @@ BGS_Y1_FOLDER = DATA_FOLDER + 'BGS_IRON/'
 BGS_FUJI_FOLDER = DATA_FOLDER + 'BGS_FUJI/'
 BGS_Y3_FOLDER_KIBO = DATA_FOLDER + 'BGS_KIBO/'
 BGS_Y3_FOLDER_LOA = DATA_FOLDER + 'BGS_LOA/'
+BGS_Y5_FOLDER_MATTERHORN = DATA_FOLDER + 'BGS_MATTERHORN/'
 SGA_FOLDER = DATA_FOLDER + 'SGA/'
 LSAT_FOLDER = DATA_FOLDER + 'LSAT/'
 #MXXL_DATA_DIR="/export/sirocco2/tinker/DESI/MXXL_MOCKS/"
@@ -153,7 +155,7 @@ IAN_BGS_SV3_MERGED_FILE = BGS_FUJI_FOLDER + "ian_BGS_SV3_merged.fits"
 IAN_BGS_SV3_MERGED_NOY3_FILE = BGS_FUJI_FOLDER + "ian_BGS_SV3_merged_noY3.fits"
 IAN_BGS_SV3_MERGED_FULL_FILE = BGS_FUJI_FOLDER + "ian_BGS_SV3_merged_full.fits"
 
-# BGS Y1 DATA FILES
+# BGS Y1 DATA FILES (DR1)
 ###################
 BGS_Y1_ANY_FULL_FILE = '/global/cfs/cdirs/desi/survey/catalogs/Y1/LSS/iron/LSScats/v1.5/BGS_ANY_full.dat.fits' if ON_NERSC else BGS_Y1_FOLDER + "BGS_ANY_full.dat.fits"
 BGS_Y1_RAND_FILE = '/global/cfs/cdirs/desi/survey/catalogs/Y1/LSS/iron/LSScats/v1.5/BGS_ANY_X_full.ran.fits' if ON_NERSC else BGS_Y1_FOLDER + "BGS_ANY_X_full.ran.fits"
@@ -163,7 +165,7 @@ BGS_Y1_FASTSPEC_FILE = BGS_Y1_FOLDER + "fastspec-iron-main-bright.fits"
 BGS_Y1_COMBINED_PHOTOMETRIC_CATALOG = BGS_Y1_FOLDER + "targetphot-iron-combined.fits"
 IAN_BGS_Y1_MERGED_FILE = BGS_Y1_FOLDER + "ian_BGS_merged.fits"
 
-# BGS Y3 DATA FILES
+# BGS Y3 DATA FILES (DR2)
 ###################  # TODO switch to loa 2.1
 BGS_Y3_ANY_FULL_FILE = '/global/cfs/cdirs/desi/survey/catalogs/DA2/LSS/loa-v1/LSScats/v1.1/BGS_ANY_full.dat.fits' if ON_NERSC else BGS_Y3_FOLDER_LOA + "BGS_ANY_full.dat.fits"
 BGS_Y3_RAND_FILE = '/global/cfs/cdirs/desi/survey/catalogs/DA2/LSS/loa-v1/LSScats/v1.1/BGS_BRIGHT_X_full.ran.fits' if ON_NERSC else BGS_Y3_FOLDER_LOA + "BGS_BRIGHT_X_full.ran.fits"
@@ -176,6 +178,10 @@ BGS_Y3_COMBINED_PHOTOMETRIC_CATALOG = BGS_Y3_FOLDER_LOA + "targetphot-loa-combin
 IAN_BGS_Y3_MERGED_FILE_KIBO = BGS_Y3_FOLDER_KIBO + "ian_BGS_Y3_merged.fits"
 IAN_BGS_Y3_MERGED_FILE_LOA = BGS_Y3_FOLDER_LOA + "ian_BGS_Y3_merged.fits"
 IAN_BGS_Y3_MERGED_FILE_LOA_SV3CUT = BGS_Y3_FOLDER_LOA + "ian_BGS_Y3_merged-sv3cut.fits"
+
+# BGS Y5 DATA FILES (DR3)
+###########################
+BGS_Y5_ANY_FULL_FILE = '/global/cfs/cdirs/desi/survey/catalogs/DA3/LSS/loa-v1/LSScats/v1.1/BGS_ANY_full.dat.fits' if ON_NERSC else BGS_Y5_FOLDER_MATTERHORN + "BGS_ANY_full.dat.fits"
 
 # DESI LEGACY SURVEY PHOTOZ SWEEPS FILES
 ##################################

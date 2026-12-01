@@ -27,7 +27,6 @@ if './SelfCalGroupFinder/py/' not in sys.path:
 from pyutils import *
 from redshift_guesser import SimpleRedshiftGuesser, HNNRedshiftGuesser
 from hdf5_to_dat import pre_process_mxxl
-from uchuu_to_dat import pre_process_uchuu
 from bgs_helpers import *
 from calibrationdata import *
 from hod import fit_hod_models, HODThresholdsTabulated, HODTabulated, fit_hod_threshold_models
@@ -995,7 +994,9 @@ class GroupCatalog:
         
 
     def monitor_pipe(self):
-        lsat_bincount = self.caldata.get_lsat_observations().shape[0]
+        lsat_bincount = 0
+        if self.caldata is not None:
+            lsat_bincount = self.caldata.get_lsat_observations().shape[0]
 
         while self.proc.poll() is None: # while the group finder process is running
             
@@ -1707,9 +1708,122 @@ class TestVolumeLimGroupCatalog(GroupCatalog):
         add_halo_columns(self)
         return super().postprocess()
 
+class BGSMockGroupCatalog(GroupCatalog):
+    """Observed-only, flux-limited draft for a BGS clustering mock.
+
+    ``frac_area`` is the effective sky fraction for the selected sample, not
+    the Y5 footprint fraction. The supplied magnitude limit is applied with
+    the BGS pipeline's 0.04 mag northern offset. Mock R_MAG_ABS and G_R_REST
+    conventions need verification; luminosities are instead derived from
+    R_MAG_APP and Z The color classification is therefore also approximate.
+    Clustering weights are retained as metadata, not used by the group finder.
+    """
+
+    def __init__(self, clustering_file, mag_cut, frac_area, name="BGSMock",
+                 gfprops=None, zmin=BGS_Z_MIN, zmax=BGS_Z_MAX):
+        super().__init__(name)
+        if not np.isfinite(mag_cut):
+            raise ValueError("mag_cut must be finite")
+        if not np.isfinite(frac_area) or not 0 < frac_area <= 1:
+            raise ValueError("frac_area must be a sky fraction in (0, 1]")
+        if not np.isfinite(zmin) or not np.isfinite(zmax) or not 0 < zmin < zmax <= BGS_Z_MAX:
+            raise ValueError(f"Require 0 < zmin < zmax <= {BGS_Z_MAX}")
+        self.clustering_file = os.fspath(clustering_file)
+        self.mag_cut = float(mag_cut)
+        self.zmin = float(zmin)
+        self.zmax = float(zmax)
+        self.mode = Mode.FIBER_ASSIGNED_ONLY
+        self.GF_props = dict(GF_PROPS_BGS_VANILLA if gfprops is None else gfprops)
+        if 'fluxlim' not in self.GF_props:
+            raise ValueError("BGSMockGroupCatalog requires a fluxlim correction model in gfprops")
+        if self.GF_props.get('color', 0) not in (0, 1):
+            raise ValueError("gfprops['color'] must be 0 or 1")
+        if 'latent' in self.GF_props or 'omega_chi_0_sf' in self.GF_props:
+            raise ValueError("The mock does not provide the properties needed for latent or chi models")
+        self.GF_props.update(zmin=self.zmin, zmax=self.zmax, frac_area=float(frac_area))
+        self.GF_props.setdefault('halomassfunc', HMF_T08_P18_FILE)
+
+    def preprocess(self, silent=False):
+        """Build the group-finder input and row-aligned galaxy sidecar."""
+        required = ('TARGETID', 'RA', 'DEC', 'Z', 'R_MAG_APP', 'R_MAG_ABS',
+                    'G_R_REST', 'G_R_OBS', 'PHOTSYS')
+        table = Table.read(self.clustering_file, format='fits')
+        missing = [column for column in required if column not in table.colnames]
+        if missing:
+            raise ValueError(f"Clustering mock is missing required columns: {', '.join(missing)}")
+
+        optional = ('NTILE')
+        #optional = ('TILEID', 'NTILE', 'FRAC_TLOBS_TILES', 'WEIGHT',
+        #            'WEIGHT_ZFAIL', 'WEIGHT_COMP', 'WEIGHT_SYS')
+        columns = list(required) + [column for column in optional if column in table.colnames]
+        df = table[columns].to_pandas()
+        del table
+        df['PHOTSYS'] = df['PHOTSYS'].astype(str).str.strip()
+        if not df['PHOTSYS'].isin(['N', 'S']).all():
+            raise ValueError("PHOTSYS must contain only N or S")
+        df['FLUXLIMIT'] = self.mag_cut + 0.04 * (df['PHOTSYS'] == 'N')
+        finite_columns = ['RA', 'DEC', 'Z', 'R_MAG_APP', 'G_R_REST', 'G_R_OBS']
+        keep = (np.isfinite(df[finite_columns]).all(axis=1) &
+                df['RA'].between(0, 360, inclusive='left') &
+                df['DEC'].between(-90, 90) &
+                df['Z'].between(self.zmin, self.zmax, inclusive='neither') &
+                (df['R_MAG_APP'] < df['FLUXLIMIT']))
+        selected_count = int(keep.sum())
+        if selected_count == 0:
+            raise ValueError("No valid galaxies remain after magnitude, redshift and coordinate cuts")
+        if not silent:
+            print(f"Selected {selected_count:,} of {len(df):,} clustering mock galaxies")
+            print("Using clustering membership as observed-only; no dropped galaxies or weights are restored.")
+
+        df = df.loc[keep].reset_index(drop=True)
+        df['ABS_MAG_R'] = app_mag_to_abs_mag(df['R_MAG_APP'], df['Z']) # no k correction for mock? TODO
+        df['LOGLGAL'] = abs_mag_r_to_log_solar_L(df['ABS_MAG_R'])
+        df['VMAX'] = get_max_observable_volume(
+            df['ABS_MAG_R'].to_numpy(), self.zmin, self.zmax,
+            df['FLUXLIMIT'].to_numpy(), self.GF_props['frac_area'])
+        if not np.isfinite(df['LOGLGAL']).all() or not (np.isfinite(df['VMAX']) & (df['VMAX'] > 0)).all():
+            raise ValueError("Non-finite luminosity or invalid VMAX in selected mock galaxies")
+        df['QUIESCENT'] = is_quiescent_BGS_gmr(df['LOGLGAL'], df['G_R_REST'])
+        if df['TARGETID'].duplicated().any():
+            raise ValueError("Selected clustering mock TARGETID values are not unique")
+
+        main = df[['RA', 'DEC', 'Z', 'LOGLGAL', 'VMAX', 'QUIESCENT']]
+        galprops = df[['TARGETID', 'R_MAG_APP', 'G_R_REST', 'G_R_OBS',
+                       'R_MAG_ABS', 'Z', 'QUIESCENT', 'PHOTSYS'] +
+                      [column for column in optional if column in df.columns]].copy()
+        galprops = galprops.rename(columns={'R_MAG_APP': 'APP_MAG_R',
+                                            'G_R_REST': 'G_R',
+                                            'R_MAG_ABS': 'R_MAG_ABS_MOCK',
+                                            'Z': 'Z_OBS'})
+        galprops['Z_ASSIGNED_FLAG'] = AssignedRedshiftFlag.DESI_SPEC.value
+        os.makedirs(self.output_folder, exist_ok=True)
+        galprops.to_pickle(self.file_pattern + "_galprops.pkl")
+        write_dat_files(main, self.file_pattern)
+        self.preprocess_file = self.file_pattern + ".dat"
+
+    def run_group_finder(self, popmock=False, silent=False, verbose=False,
+                         profile=False, interactive=False, serial=False):
+        if popmock:
+            raise ValueError("popmock calibration is not configured for this draft mock catalog")
+        if self.preprocess_file is None:
+            self.preprocess(silent=silent)
+        return super().run_group_finder(popmock=False, silent=silent, verbose=verbose,
+                                        profile=profile, interactive=interactive, serial=serial)
+
+    def postprocess(self):
+        galprops = pd.read_pickle(self.file_pattern + "_galprops.pkl")
+        with open(self.GF_outfile) as output:
+            output_rows = sum(1 for line in output if line.strip())
+        if output_rows != len(galprops):
+            raise ValueError(f"Group-finder output has {output_rows} rows, sidecar has {len(galprops)}")
+        df = read_and_combine_gf_output(self, galprops)
+        self.all_data = df
+        super().postprocess()
+
+
 class BGSGroupCatalog(GroupCatalog):
     
-    def __init__(self, name, mode: Mode, mag_cut: float, catalog_mag_cut: float, sdss_fill: bool = True, num_passes: int = 3, ffc:bool=True, drop_passes: int = 0, data_cut: str = "Y1-Iron", gfprops: dict=None, extra_params = None, caldata_ctor=None):
+    def __init__(self, name, mode: Mode, mag_cut: float, catalog_mag_cut: float, sdss_fill: bool = True, num_passes: int = 3, ffc:bool=True, data_cut: str = "Y1-Iron", gfprops: dict=None, extra_params = None, caldata_ctor=None):
         super().__init__(name)
         self.mode = mode
         self.mag_cut = mag_cut
@@ -1717,7 +1831,6 @@ class BGSGroupCatalog(GroupCatalog):
         self.color = mode_to_color(mode)
         self.sdss_fill = sdss_fill
         self.num_passes = num_passes
-        self.drop_passes = drop_passes
         self.data_cut = data_cut
         self.ffc = ffc # Fracflux cuts
         self.is_centered_version = False
@@ -1732,27 +1845,6 @@ class BGSGroupCatalog(GroupCatalog):
         else:
             self.caldata = caldata_ctor(self.mag_cut, self.GF_props['frac_area'])
 
-    @staticmethod
-    def from_ZASSIGN_MCMC(reader: emcee.backends.HDFBackend, mode: Mode):
-
-        idx = np.argmax(reader.get_log_prob(flat=True))
-        p = reader.get_chain(flat=True)[idx]
-        if len(p) != 13:
-            raise ValueError("reader has wrong number of parameters. Expected 13.")
-        
-        print(f"Using MCMC parameters: {p}")
-
-        gc = BGSGroupCatalog(f"BGS SV3 MCMC {mode_to_str(mode)}", mode, 19.5, 23.0, sdss_fill=False, num_passes=10, drop_passes=3, data_cut="sv3", gfprops=GF_PROPS_BGS_COLORS_C2.copy(), extra_params=p)
-        if mode.value == Mode.PHOTOZ_PLUS_v1.value:
-            gc.color = 'g'
-        elif mode.value == Mode.PHOTOZ_PLUS_v2.value:
-            gc.color = 'darkorange'
-        elif mode.value == Mode.PHOTOZ_PLUS_v3.value:
-            gc.color = 'purple'
-        
-        gc.marker = '--'
-
-        return gc
 
     def preprocess(self, silent=False):
         set_all_seeds()
@@ -1799,8 +1891,6 @@ class BGSGroupCatalog(GroupCatalog):
         # Unobserved galaxies have masked rows in appropriate columns of the table
         table = Table.read(fname, format='fits')
 
-        if self.drop_passes > 0 and self.data_cut != "sv3":
-            raise ValueError("Dropping passes is only for the sv3 study")
         if self.extra_params is not None and Mode.is_photoz_plus(self.mode.value) == False:
             raise ValueError("Extra parameters are only for the PHOTOZ_PLUS_v1 mode.")
 
@@ -1910,8 +2000,6 @@ class BGSGroupCatalog(GroupCatalog):
         # This procedure is really accurate and doesn't produce a main-like situation. 
         # Instead for our fiber incompleteness analysis, we take Y3 and cut to SV3 isntead.
         # So this code path is not critical anymore.
-        if self.data_cut == "sv3":
-            unobserved = drop_SV3_passes(self.drop_passes, tileid, unobserved)
         if self.data_cut == "Y3-Loa-SV3Cut" and wants_MCMC:
             if z_sv3 is None:
                 print("ERROR: to run PZP MCMC on Y3-Loa-SV3Cut, you need to provide the Z_SV3 column.")
@@ -2084,8 +2172,6 @@ class BGSGroupCatalog(GroupCatalog):
             keep &= observed_requirements|unobserved
 
             # Filter down inputs to the ones we want in the catalog for NN and similar calculations
-            # TODO why bother with this for the real data? Use all we got, right? 
-            # I upped the cut to 21 so it doesn't do anything
             catalog_keep &= app_mag_r < self.catalog_mag_cut 
             catalog_keep &= redshift_filter
             catalog_keep &= redshift_hi_filter
@@ -2267,9 +2353,8 @@ class BGSGroupCatalog(GroupCatalog):
                     n_q[n, :] = catalog_quiescent[neighbor_indexes[n, :]]
 
                 if wants_MCMC:
-                    if self.data_cut != "sv3" or self.drop_passes == 0:
-                        if self.data_cut != 'Y3-Loa-SV3Cut' or z_sv3 is None:
-                            raise ValueError("MCMC optimization of parameters is only possible with SV3 and dropped passes or Y3-Loa-SV3Cut data supplemented with SV3 redshifts.")
+                    if self.data_cut != 'Y3-Loa-SV3Cut' or z_sv3 is None:
+                        raise ValueError("MCMC optimization of parameters is only possible with Y3-Loa-SV3Cut data supplemented with SV3 redshifts.")
 
                     print("Performing MCMC optimization of HNNRedshiftGuesser parameters")
                     # Can only use the galaxies that were observed but we're pretending are unobserved 
@@ -2551,28 +2636,6 @@ def deserialize(gc: GroupCatalog):
             print(f"Error deserializing {gc.results_file}")
             o = None
         return o
-
-
-def drop_SV3_passes(drop_passes: int, tileid: np.ndarray, unobserved: np.ndarray):
-    # For SV3 Analysis: remove higher numbered (later observed) tiles from the list in each patch
-    # Note this increases the size of the catalog slightly as drop_passes goes up. 
-    # It is because some observations are stars or galaxies outside reshift range, which would have been removed.
-    # Now they will be in the catalog as unobserved galaxies.
-    if drop_passes > 0:
-        for patch_number in range(len(sv3_regions_sorted)):
-            tilelist = sv3_regions_sorted[patch_number]
-            
-            # Remove tiles in reverse TILEID order
-            for i in np.flip(np.arange(len(tilelist) - drop_passes, len(tilelist))):
-                if drop_passes > 0:
-                    active_tile = tilelist[i]
-                    # TODO We are unsure if this is actually right
-                    observed_by_this_tile = tileid == active_tile
-
-                    # Count this tile's observations as unobserved
-                    unobserved = np.logical_or(unobserved, observed_by_this_tile)
-    
-    return unobserved
 
 def add_bsat_column(catalog: GroupCatalog):
     # This replicates what the C Group Finder does.
