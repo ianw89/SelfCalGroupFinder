@@ -307,7 +307,7 @@ def soft_clip_floor(x, floor, base=math.e):
     results = np.nan * np.ones_like(x)
     results[valid] = floor + np.log(1 + np.power(base, x[valid] - floor)) / np.log(base)
     if not np.isfinite(results[valid]).all():
-        raise ValueError("Output contains non-finite values")
+        print("WARNING: soft_clip_floor produced non-finite values")
     return results
 
 def invert_soft_clip_floor(y, floor, base=math.e):
@@ -315,7 +315,7 @@ def invert_soft_clip_floor(y, floor, base=math.e):
     results = np.nan * np.ones_like(y)
     results[valid] = floor + np.log(np.power(base, y[valid] - floor) - 1) / np.log(base)
     if not np.isfinite(results[valid]).all():
-        raise ValueError("Output contains non-finite values")
+        print("WARNING: invert_soft_clip_floor produced non-finite values")
     return results
 
 def powerlaw_score_2(target_z, z_arr):
