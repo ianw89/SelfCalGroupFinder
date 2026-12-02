@@ -183,7 +183,7 @@ def get_reference_info(type: str, magrange = None, sampletype = None):
             raise ValueError(f"Expected exactly one reference result but got {len(results)} for type '{type}' in {basedir}.")
         
         result = results[0]
-        subsamp_file = os.path.join(basedir, f"BGS_BRIGHT_CEN_mag{result['params'].get('mag_range')}_{result['params'].get('sample_type')}_clustering.dat.fits")
+        subsamp_file = os.path.join(basedir, f"BGS_BRIGHT_CEN_clustering.dat.fits")
         header = fitsio.read_header(subsamp_file, ext='LSS') # There are more statistics I stored here if needed
         if 'MEANABSR' not in header:
             print("WARNING: MEANABSR not found in header, setting sample_mean_mag to NaN")
@@ -284,16 +284,22 @@ def process_estimator(result: dict, reference_info, base_dir: str, mag_correctio
         result['cov'] = cov
         del result['data'] # done with it, leaving tons of these in memory is problematic on the login node 
 
-    # A diagnostic
-    #corr = cov / np.outer(np.sqrt(np.diag(cov)), np.sqrt(np.diag(cov)))
-    #off_diag_elements = corr[~np.eye(corr.shape[0], dtype=bool)]
-    #mean_off_diag = np.mean(off_diag_elements)
-    #result['mean_off_diag'] = mean_off_diag
+    # Trim measured rp bins to those matching the reference's rp bins (e.g. Cen+Sat measured from 0.1 Mpc)
+    ref_rp = np.asarray(reference_info['rp'])
+    if len(result['rp']) != len(ref_rp):
+        rp_all = np.asarray(result['rp'])
+        keep = np.array([np.any(np.isclose(r, ref_rp, rtol=1e-2)) for r in rp_all])
+        if keep.sum() != len(ref_rp):
+            raise ValueError(f"Could not match measured rp bins to reference rp bins ({keep.sum()} matched, expected {len(ref_rp)}).")
+        result['rp'] = rp_all[keep]
+        result['wp'] = np.asarray(result['wp'])[keep]
+        result['cov'] = np.asarray(result['cov'])[np.ix_(keep, keep)]
 
     if 'sample_mean_mag' in result and 'third_property_mean' in result:
         pass
     else:
-        subsamp_file = os.path.join(base_dir, f"BGS_BRIGHT_CEN_mag{result['params'].get('mag_range')}_{result['params'].get('sample_type')}_{result['params'].get('third_property')}{result['params'].get('third_property_range')}_clustering.dat.fits")
+        cen = '_CEN' if result['params'].get('centrals', True) else ''
+        subsamp_file = os.path.join(base_dir, f"BGS_BRIGHT{cen}_mag{result['params'].get('mag_range')}_{result['params'].get('sample_type')}_{result['params'].get('third_property')}{result['params'].get('third_property_range')}_clustering.dat.fits")
         header = fitsio.read_header(subsamp_file, ext='LSS') # There are more statistics I stored here if needed
         result['sample_mean_mag'] =  header['MEANABSR']
         result['third_property_mean'] = header.get('MEANPROP', np.nan)
@@ -363,6 +369,8 @@ def process_allcounts_from_disk(base_dir, pattern, reference_type):
                 # Default sample_type to 'ALL' if not present in filename
                 if params.get('sample_type') is None:
                     params['sample_type'] = 'ALL'
+
+                params['centrals'] = '_CEN' in file
 
                 try:
                     # Load the TwoPointEstimator object
