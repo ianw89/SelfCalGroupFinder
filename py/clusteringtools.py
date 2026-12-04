@@ -264,13 +264,13 @@ def save_biases(savedir, results, fn):
         ('third_property_lower', 'f8'),
         ('third_property_upper', 'f8'),
         ('third_property_mean', 'f8'),
-        ('b', 'f8'),
+        ('b', 'f8'), # Uncorrected secondary bias relative to some reference
         ('b_err_low', 'f8'),
         ('b_err_high', 'f8'),
-        ('b_p', 'f8'),
-        ('b_p_err_low', 'f8'),
-        ('b_p_err_high', 'f8'),
-        ('b_m', 'f8'),
+        ('b_s', 'f8'), # mag-corrected secondary bias
+        ('b_s_err_low', 'f8'),
+        ('b_s_err_high', 'f8'),
+        ('b_m', 'f8'), # mag-correction factor
     ]
     table = np.empty(len(results), dtype=columns)
     for name, _ in columns:
@@ -322,9 +322,9 @@ def save_biases(savedir, results, fn):
             ('b', 'bias'),
             ('b_err_low', 'bias_err_down'),
             ('b_err_high', 'bias_err_up'),
-            ('b_p', 'b_p'),
-            ('b_p_err_low', 'b_p_err_down'),
-            ('b_p_err_high', 'b_p_err_up'),
+            ('b_s', 'b_s'),
+            ('b_s_err_low', 'b_s_err_down'),
+            ('b_s_err_high', 'b_s_err_up'),
             ('b_m', 'b_m'),
         ):
             table[column][index] = numeric_value(result, key)

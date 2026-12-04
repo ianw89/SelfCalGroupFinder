@@ -153,7 +153,7 @@ def get_reference_info(type: str, magrange = None, sampletype = None):
             raise ValueError(f"Expected exactly one reference result but got {len(results)} for type '{type}' in {basedir}.")
 
         result = results[0]
-        subsamp_file = os.path.join(basedir, f"BGS_BRIGHT_CEN_mag{result['params'].get('mag_range')}_{result['params'].get('sample_type')}_clustering.dat.fits")
+        subsamp_file = os.path.join(basedir, f"BGS_BRIGHT_CEN_clustering.dat.fits")
         header = fitsio.read_header(subsamp_file, ext='LSS') # There are more statistics I stored here if needed
         if 'MEANABSR' not in header:
             print("WARNING: MEANABSR not found in header, setting sample_mean_mag to NaN")
@@ -340,10 +340,10 @@ def process_estimator(result: dict, reference_info, base_dir: str, mag_correctio
     result['bias_err_down'] = bias_info[2]
     result['chisqr'] = bias_info[3]
 
-    # b^2 = b_p^2 + b_m^2, divide out the contribution from b_m to get b_p
-    result['b_p'] = result['bias'] / b_m
-    result['b_p_err_up'] = result['bias_err_up'] / b_m
-    result['b_p_err_down'] = result['bias_err_down'] / b_m
+    # b^2 = b_s^2 + b_m^2, divide out the contribution from b_m to get b_s
+    result['b_s'] = result['bias'] / b_m
+    result['b_s_err_up'] = result['bias_err_up'] / b_m
+    result['b_s_err_down'] = result['bias_err_down'] / b_m
     
 
 def process_allcounts_from_disk(base_dir, pattern, reference_type):
