@@ -271,6 +271,9 @@ def save_biases(savedir, results, fn):
         ('b_s_err_low', 'f8'),
         ('b_s_err_high', 'f8'),
         ('b_m', 'f8'), # mag-correction factor
+        ('b_n', 'f8'), # mag-correction secondary bias, normalized
+        ('b_n_err_low', 'f8'),
+        ('b_n_err_high', 'f8'),
     ]
     table = np.empty(len(results), dtype=columns)
     for name, _ in columns:
